@@ -425,6 +425,25 @@ def _skill_extension(spec: NodeSpec, path: str) -> tuple[dict[str, object], dict
     return cast(dict[str, object], front), files
 
 
+def quote_path(path: str) -> str:
+    """A bundled file's path as it appears after ``#`` in a reference."""
+    return re.sub(r"[^A-Za-z0-9._~/-]",
+                  lambda m: "".join(f"%{byte:02X}" for byte in m.group().encode("utf-8")), path)
+
+
+def unquote_path(text: str) -> str:
+    raw = re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes([int(m.group(1), 16)]), text.encode("utf-8"))
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise _fail("File path is not UTF-8 text") from None
+
+
+def skill_files(spec: NodeSpec) -> dict[str, bytes]:
+    """The files bundled with a Skill node, by path inside its folder."""
+    return _skill_extension(spec, spec.node_id)[1] if SKILL_EXTENSION in spec.extensions else {}
+
+
 def _stored_files(files: Mapping[str, bytes], path: str) -> dict[str, object]:
     """Bundled files as inert node JSON: text where it is text, base64 otherwise."""
     if len(files) > MAX_SKILL_FILES:

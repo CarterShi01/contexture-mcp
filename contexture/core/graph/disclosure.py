@@ -10,6 +10,7 @@ Literal instructions remain unresolved inventory, byte-exact and unrewritten.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 import json
@@ -17,6 +18,7 @@ from typing import Any, Literal
 
 from .canonical import thaw_json, validate_id
 from .compiler import StructuralPlan
+from .directory import quote_path, skill_files, unquote_path
 from .errors import GraphError
 from .model import TextPart
 from .presentation_format import candidate_process_instruction
@@ -170,6 +172,25 @@ class ManagedDisclosure:
                 parts.append(repr(self._ref(part.target_id)))
         return "".join(parts)
 
+    def _skill_file(self, node_id: str, path: str) -> dict[str, Any]:
+        """One bundled file of an opened Skill: text as text, anything else as base64."""
+        if self.plan.index.get(node_id).kind != "skill":
+            raise GraphError("schema_invalid", "Only a Skill bundles files")
+        data = skill_files(self.plan.definition.nodes[node_id]).get(path)
+        if data is None:
+            raise GraphError("schema_invalid", "The Skill bundles no file at this path")
+        payload: dict[str, Any] = {"kind": "skill_file", "skill": self._ref(node_id),
+                                   "path": path, "bytes": len(data)}
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = "\x00"
+        if "\x00" in text:
+            payload["base64"] = base64.b64encode(data).decode("ascii")
+        else:
+            payload["text"] = text
+        return payload
+
     def _processes(self, node_id: str, payload: dict[str, Any]) -> None:
         process = self.plan.processes[node_id]
         for kind, target in (("PreProcess", process.pre_process),
@@ -232,13 +253,29 @@ class ManagedDisclosure:
                  "uses": self._uses(n, budget)} for n in nodes]})
 
     def open(self, ref: str) -> dict[str, Any]:
+        """A node, or one file bundled with a Skill (``<skill ref>#<path>``)."""
+        ref, marked, file_path = ref.partition("#") if type(ref) is str else (ref, "", "")
         n = self._resolve(ref)
         budget = _Budget(self.max_cards)
         kind = self.plan.index.get(n).kind
+        if marked:
+            return self._finish(self._skill_file(n, unquote_path(file_path)))
         if kind == "tool":
             return self._finish(self._tool(n, budget))
         payload = self._route(n, budget)
         payload["instructions"] = self._instructions(n)
+        if kind == "skill":
+            # An Agent Skill's body names its scripts, references and assets by
+            # relative path. List them, so the body stays the only text loaded
+            # until a file is actually needed.
+            files = skill_files(self.plan.definition.nodes[n])
+            if files:
+                payload["files"] = [
+                    {"path": path, "bytes": len(data), "ref": f"{payload['ref']}#{quote_path(path)}"}
+                    for path, data in sorted(files.items())]
+                payload["files_notice"] = (
+                    "These files belong to this Skill and are not loaded. When the instructions "
+                    "name one by its path, read it by opening its ref.")
         if kind == "role":
             payload.update(self._members(n, budget, active=True))
         if self.plan.index.get(n).uses:

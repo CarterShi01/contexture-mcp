@@ -205,6 +205,9 @@ host.provenance()["7"]   # {"actor_ref", "written_at", "reason"} of revision 7
   folder into any Agent, or drop any Agent Skill folder in: a folder the
   manifest has no record for is a new Skill. What only the graph knows (node
   id, `uses`, `mutable`, translations) is that Skill's record in the manifest.
+  An Agent that opens the Skill gets its body and a `files` list (`path`,
+  `bytes`, `ref`); `contexture_open` on one file's `ref` returns that file, so
+  a bundled file costs context only when it is read.
 
 * **Selection**: `mutable_only` keeps effectively mutable nodes;
   `changed_since` keeps nodes that are new or changed since that revision (for

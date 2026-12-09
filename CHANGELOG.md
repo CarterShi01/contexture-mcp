@@ -30,6 +30,15 @@ public API changes require a new major version.
 
 ### Added
 
+- Opening a Skill on the managed surface now lists the files bundled with it
+  (`files`: `path`, `bytes`, `ref`), and `contexture_open` on a file's `ref`
+  (`<skill ref>#<path>`) returns that one file: `text`, or `base64` when it is
+  not UTF-8 text. Nothing but the Skill body is loaded until a file is asked
+  for, the same rules decide who may open the Skill and its files, and a Skill
+  without bundled files answers exactly as before.
+
+### Added
+
 - Subject usage beside telemetry (ADR 026): a Tool declares which business
   objects one call touched (`subjects = Subjects.template("project://{project}")`,
   `Subjects.result("ref")`); `LedgerTelemetry(ledger)` records one use after

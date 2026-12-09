@@ -104,6 +104,7 @@ seed → publish → 在请求打开期间新增 Skill 和新 Tool → publish�
   目录里的 `scripts/`、`references/`、`assets/` 等文件原样保留（每个 Skill 最多 64 个文件、1 MiB）。
   这个目录可以原样拷进任何 Agent，任何 Agent Skill 目录也可以直接放进来：清单里没有记录的目录就是一个新 Skill。
   只有图知道的事实（节点 ID、`uses`、`mutable`、翻译）记在清单里该 Skill 的记录中。
+  Agent 打开一个 Skill 时拿到正文和 `files` 清单（`path`、`bytes`、`ref`）；对某个文件的 `ref` 调 `contexture_open` 才返回那个文件，所以附带文件只在被读取时占上下文。
 * 选择：`mutable_only` 只取实际可改的节点；`changed_since` 只取相对该 revision 新增或变化的节点；
   仅仅增减了成员的父节点不算变化，其内容不会被导出。
   不在选择内的祖先只是空目录，记为 `placeholders`，内容从不写出。

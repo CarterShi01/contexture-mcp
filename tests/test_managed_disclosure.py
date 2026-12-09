@@ -516,3 +516,40 @@ def test_discover_explicit_root_tools_are_route_only_not_active_cards() -> None:
     assert_route(payload["tools"][0])
     assert payload["tools"][0]["ref"] == ref(plan, "writer")
     assert "uses" not in payload["tools"][0]
+
+def test_an_opened_skill_lists_its_bundled_files_and_each_opens_on_demand() -> None:
+    _, plan, ids, _ = static_fixture(runtime=False)
+    raw = plan.definition.as_json()
+    for item in raw["nodes"]:
+        if item["node_id"] == ids["ops/method"]:
+            item["extensions"] = {"agentskills.io:skill": {"files": {
+                "references/字段 表.md": {"text": "# 字段\n"},
+                "assets/blank.pdf": {"base64": "JVBERi0A//4="},
+                "scripts/fill.py": {"text": "print('fill')\n"}}}}
+    plan = compile_graph(raw)
+    skill = ref(plan, ids["ops/method"])
+    opened = view(plan).open(skill)
+    assert opened["instructions"] == "Method\n"
+    assert [item["path"] for item in opened["files"]] == [
+        "assets/blank.pdf", "references/字段 表.md", "scripts/fill.py"]
+    assert opened["files"][2] == {"path": "scripts/fill.py", "bytes": 14, "ref": skill + "#scripts/fill.py"}
+    # Opening the Skill carries no file content; each file is its own later step.
+    assert "opening its ref" in opened["files_notice"]
+    assert "print" not in json.dumps(opened) and "#" not in opened["ref"]
+    assert view(plan).open(opened["files"][2]["ref"]) == {
+        "kind": "skill_file", "skill": skill, "path": "scripts/fill.py", "bytes": 14,
+        "text": "print('fill')\n"}
+    assert view(plan).open(opened["files"][1]["ref"])["text"] == "# 字段\n"
+    assert opened["files"][1]["ref"] == skill + "#references/%E5%AD%97%E6%AE%B5%20%E8%A1%A8.md"
+    binary = view(plan).open(opened["files"][0]["ref"])
+    assert binary["base64"] == "JVBERi0A//4=" and "text" not in binary
+    # A Skill without bundled files answers exactly as before.
+    assert "files" not in view(compile_graph(plan.definition.as_json() | {"nodes": [
+        {k: v for k, v in item.items() if k != "extensions"} for item in raw["nodes"]]})).open(skill)
+    with pytest.raises(GraphError) as missing:
+        view(plan).open(skill + "#scripts/absent.py")
+    assert missing.value.code == "schema_invalid"  # a code the managed wire shows
+    with pytest.raises(GraphError):  # only a Skill bundles files
+        view(plan).open(ref(plan, ids["ops"]) + "#scripts/fill.py")
+    with pytest.raises(GraphError):  # visibility decides before any file is looked at
+        view(plan, authorized_ids=frozenset({ids["ops"]})).open(skill + "#scripts/fill.py")
