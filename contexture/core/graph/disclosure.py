@@ -282,4 +282,4 @@ class ManagedDisclosure:
             payload["uses"] = self._uses(n, budget)
         if kind == "role":
             self._processes(n, payload)
-        return self._finish(payload)
+        return self._finish(payload)
