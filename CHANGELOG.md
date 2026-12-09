@@ -6,6 +6,28 @@ public API changes require a new major version.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the directory form is now `contexture.directory/v2`, and a
+  Skill folder in it is a standard Agent Skill
+  ([agentskills.io](https://agentskills.io/specification)) and nothing else.
+  `SKILL.md` front matter carries only what that specification defines: `name`
+  (equal to the folder name), `description`, and whatever other keys the
+  author wrote (`license`, `compatibility`, `metadata`, `allowed-tools`, ...).
+  Files bundled with a Skill (`scripts/`, `references/`, `assets/`, anything
+  else in the folder) are kept byte for byte, up to 64 files and 1 MiB per
+  Skill; they used to be ignored. What only the graph knows about a Skill (node
+  id, `uses`, `mutable`, extensions, translations, a name or description the
+  specification cannot spell) moved from the front matter to a `skills` record
+  in `.contexture/directory.json`, keyed by folder path. A Skill folder without
+  a record is a new Skill, so any Agent Skill folder can be dropped in; a
+  folder moved to another Role keeps its record. Front matter is read as the
+  block subset of YAML that Agent Skills use (plain, quoted, `|` and `>`
+  scalars, nested mappings, sequences) with no YAML dependency. A `v1`
+  directory is refused. `ROLE.md` and Tool cards are unchanged.
+- A Skill's other front matter and its bundled files are stored on the node as
+  the inert extension `agentskills.io:skill`.
+
 ### Added
 
 - Subject usage beside telemetry (ADR 026): a Tool declares which business

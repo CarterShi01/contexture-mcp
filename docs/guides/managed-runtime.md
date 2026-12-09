@@ -177,7 +177,7 @@ fresh_host.import_history(history.canonical_bytes()) # recreate graph + history 
 
 ### Directory form
 
-`contexture.directory/v1` writes selected nodes as plain files a person can read
+`contexture.directory/v2` writes selected nodes as plain files a person can read
 and edit, and turns an edited directory back into one ordinary transaction.
 The framework knows only Roles, Skills and Tools; *which* nodes to export is the
 application's choice.
@@ -190,12 +190,21 @@ host.provenance()["7"]   # {"actor_ref", "written_at", "reason"} of revision 7
 ```
 
 ```text
-.contexture/directory.json      schema, graph_id, revision, exported ids, placeholders
+.contexture/directory.json      schema, graph_id, revision, exported ids, placeholders,
+                                one record per Skill folder
 <root>/ROLE.md                  front matter + instructions
 <role>/roles/<child>/ROLE.md    child Roles ("slot" names a process slot)
-<role>/skills/<name>/SKILL.md   Skills (Agent Skill compatible front matter)
+<role>/skills/<name>/           one standard Agent Skill: SKILL.md and its bundled files
 <role>/tools/<name>.json        Tool cards (binding references only, no code)
 ```
+
+* **Skills are standard Agent Skills** ([agentskills.io](https://agentskills.io/specification)).
+  `SKILL.md` front matter holds only `name` (the folder name), `description`
+  and the author's other keys; `scripts/`, `references/`, `assets/` and any
+  other file in the folder are kept (64 files and 1 MiB per Skill). Copy the
+  folder into any Agent, or drop any Agent Skill folder in: a folder the
+  manifest has no record for is a new Skill. What only the graph knows (node
+  id, `uses`, `mutable`, translations) is that Skill's record in the manifest.
 
 * **Selection**: `mutable_only` keeps effectively mutable nodes;
   `changed_since` keeps nodes that are new or changed since that revision (for

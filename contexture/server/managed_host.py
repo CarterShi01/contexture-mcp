@@ -525,7 +525,7 @@ class ManagedGraphHost:
         """``{revision: {actor_ref, written_at, reason}}`` for committed revisions."""
         return cast(dict[str, dict[str, Any]], self.owner.provenance(self.graph_id))
 
-    # -- directory form (contexture.directory/v1) -------------------------
+    # -- directory form (contexture.directory/v2) -------------------------
 
     def export_directory(self, *, node_ids: Sequence[str] | None = None, mutable_only: bool = False,
                          changed_since: str | None = None, revision: str | None = None) -> dict[str, bytes]:

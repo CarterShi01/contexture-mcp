@@ -90,15 +90,20 @@ seed → publish → 在请求打开期间新增 Skill 和新 Tool → publish�
 
 ### 目录形态
 
-`contexture.directory/v1` 把选中的节点写成人能直接阅读和编辑的普通文件，并把编辑后的目录还原成一次普通事务。
+`contexture.directory/v2` 把选中的节点写成人能直接阅读和编辑的普通文件，并把编辑后的目录还原成一次普通事务。
 框架只认识 Role、Skill、Tool；导出*哪些*节点由应用决定。
 
 * `host.export_directory(mutable_only=True, changed_since="1")` 返回 `{相对路径: bytes}`；
   `host.import_directory(files, reason=..., preview=True)` 先预览，去掉 `preview` 即提交；
   `host.provenance()` 给出每个 revision 的 `actor_ref`、`written_at`、`reason`。
-* 布局：`.contexture/directory.json`（schema、graph_id、revision、导出的节点 ID、占位目录）；
-  `<root>/ROLE.md`；`<role>/roles/<child>/ROLE.md`；`<role>/skills/<name>/SKILL.md`（与 Agent Skill 头部兼容）；
+* 布局：`.contexture/directory.json`（schema、graph_id、revision、导出的节点 ID、占位目录、每个 Skill 目录一条记录）；
+  `<root>/ROLE.md`；`<role>/roles/<child>/ROLE.md`；`<role>/skills/<name>/`（一个标准 Agent Skill）；
   `<role>/tools/<name>.json`（Tool 卡片，只含 binding 引用，不含代码）。
+* Skill 就是标准的 Agent Skill（[agentskills.io](https://agentskills.io/specification)）：
+  `SKILL.md` 头部只有 `name`（等于目录名）、`description` 和作者自己写的其他键；
+  目录里的 `scripts/`、`references/`、`assets/` 等文件原样保留（每个 Skill 最多 64 个文件、1 MiB）。
+  这个目录可以原样拷进任何 Agent，任何 Agent Skill 目录也可以直接放进来：清单里没有记录的目录就是一个新 Skill。
+  只有图知道的事实（节点 ID、`uses`、`mutable`、翻译）记在清单里该 Skill 的记录中。
 * 选择：`mutable_only` 只取实际可改的节点；`changed_since` 只取相对该 revision 新增或变化的节点；
   仅仅增减了成员的父节点不算变化，其内容不会被导出。
   不在选择内的祖先只是空目录，记为 `placeholders`，内容从不写出。
