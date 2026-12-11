@@ -26,6 +26,7 @@ from .core.principal import Principal as Principal
 from .core.principal import current_principal as current_principal
 from .core.presentation import GatewayPresentation as GatewayPresentation
 from .core.presentation import NodePresentation as NodePresentation
+from .core.presentation import OutcomePresentation as OutcomePresentation
 from .core.presentation import Presentation as Presentation
 from .core.presentation import PresentationCatalog as PresentationCatalog
 
@@ -42,6 +43,7 @@ __all__ = [
     "ModelValidationError",
     "NodeNotFoundError",
     "NodePresentation",
+    "OutcomePresentation",
     "Principal",
     "Presentation",
     "PresentationCatalog",

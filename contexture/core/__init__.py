@@ -47,6 +47,7 @@ _EXPORTS = {
     "ModelValidationError": ".errors",
     "NodeNotFoundError": ".errors",
     "NodePresentation": ".presentation",
+    "OutcomePresentation": ".presentation",
     "WrongDoorError": ".errors",
     "binding_instruction": ".emphasis",
     "Principal": ".principal",

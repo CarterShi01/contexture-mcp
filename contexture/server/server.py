@@ -64,6 +64,7 @@ from ..core.presentation import (
 )
 from . import instructions as instructions_module
 from .identity import Auth
+from .narration import NarratedCalls, path_labels
 from .options import ContextureOptions, ServeError, Transport, configure_logging
 from .root_selector import (
     RootSelector,
@@ -73,6 +74,10 @@ from .root_selector import (
 from .surface import DisclosureSurface, Surface, published_name
 
 LOG = logging.getLogger(__name__)
+
+
+class _GatewayWire(NarratedCalls, MCPServer):
+    """The SDK server, with the outcome sentence in front of gateway results."""
 
 
 class ContextureServer:
@@ -248,7 +253,7 @@ class ContextureServer:
                     dynamic_instructions=self.instructions is None,
                 ),
             )
-        return MCPServer(
+        wire = _GatewayWire(
             name=self.name,
             title=self.presentation.title,
             description=self.presentation.description,
@@ -267,6 +272,18 @@ class ContextureServer:
                 else {}
             ),
         )
+        # A static reference is its own path, so the sentence above a result
+        # (ADR 027) needs nothing but the label table of this language.
+        titles = {
+            ref: label
+            for ref, node in self._index.walk()
+            if (label := self.presentation.label_of(ref, node.label)) is not None
+        }
+        wire.narrate(
+            self.presentation.outcome,
+            lambda _tool, arguments: path_labels(titles, arguments.get("ref")),
+        )
+        return wire
 
     @property
     def _opens_channels(self) -> bool:

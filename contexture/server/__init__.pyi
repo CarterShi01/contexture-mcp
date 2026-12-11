@@ -15,6 +15,7 @@ from .application import (
     compile_disclosure_application as compile_disclosure_application,
     compile_disclosure_parts as compile_disclosure_parts,
     compile_parts as compile_parts,
+    node_labels as node_labels,
     serve as serve,
 )
 from .identity import Auth as Auth, TokenVerifier as TokenVerifier
@@ -78,6 +79,7 @@ __all__ = [
     "compile_disclosure_application",
     "compile_disclosure_parts",
     "compile_parts",
+    "node_labels",
     "configure_logging",
     "cursor_config",
     "serve",

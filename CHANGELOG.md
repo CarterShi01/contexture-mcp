@@ -48,8 +48,41 @@ public API changes require a new major version.
   `query()` returns windows, last read and write, and a decaying score.
   Import from `contexture.usage`.
 
+### Added
+
+- A sentence for the person above each gateway result
+  ([ADR 027](docs/adr/027-a-sentence-for-the-person-above-each-result.md)).
+  `Presentation(outcome=OutcomePresentation(...))` puts one declared line, such
+  as `Read Projects › List projects`, in front of the payload as its own text
+  block; a refusal is named by its stable code's phrase. A narrated gateway is
+  text only: it declares no `outputSchema` and returns no `structuredContent`,
+  because several Hosts show and forward nothing else once a structured result
+  is present. Both wires narrate. On the managed wire,
+  `ManagedMCPServer(node_titles=...)` supplies labels by node ID where the graph
+  has no title, and `attended=...` keeps the plain result (structured payload
+  included) for requests no person is watching. Without an outcome nothing
+  changes.
+- Every Role, Skill and Tool takes an optional `label`: what a person calls
+  it, declared beside its name and description. A label is never part of a
+  routing card, a payload or a lowered graph. `Presentation(labels={ref: ...})`
+  is one language's translation table, and `compiled.labels(locale)`
+  (`contexture.server.node_labels`) derives `ref -> label`. An application that
+  declares an outcome must name every node: compilation lists the refs that
+  have no label.
+- Listed Prompts and Resources on the managed wire carry the label of the node
+  they open as their `title` when a presentation is configured.
+- `ManagedRequest.lineage(reference)`: the names and catalog titles from the
+  root down to a node the request may see, for display.
+
 ### Fixed
 
+- `ManagedMCPServer(presentation=...)` publishes the human presentation of
+  ADR 024 on the managed wire: the server's title and description, and the five
+  gateway titles in both Tool `title` and `annotations.title`. Until now only
+  the static server did, so an application that moved to the managed runtime
+  silently went back to showing people `contexture_invoke_read_only`. Pass one
+  resolved `Presentation` (`resolve_presentation(catalog, locale)[1]`); omitting
+  it keeps the Tool list exactly as it was.
 - Managed MCP now distinguishes caller JSON Schema failures, stable revision
   conflicts, authorization refusals, and internal handler failures without
   exposing handler diagnostics. Previously SDK-wrapped failures were all

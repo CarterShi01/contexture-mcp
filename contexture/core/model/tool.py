@@ -178,6 +178,7 @@ class ExplicitSchemaTool(Tool):
         read_only: bool = False,
         uses: tuple[str, ...] = (),
         mutable: Literal["inherit"] | bool = "inherit",
+        label: str | None = None,
     ) -> None:
         super().__init__(
             name=name,
@@ -185,6 +186,7 @@ class ExplicitSchemaTool(Tool):
             uses=uses,
             read_only=read_only,
             mutable=mutable,
+            label=label,
         )
         if not isinstance(input_schema, dict):
             raise ModelValidationError("An explicit Tool input schema must be an object.")

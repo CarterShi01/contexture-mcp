@@ -86,6 +86,11 @@ class CompiledApplication:
             root_selector=root_selector,
         )
 
+    def labels(self, locale: str | None = None) -> dict[str, str]:
+        """``ref -> label`` for every named node, in one language (ADR 027)."""
+
+        return node_labels(self.index, self.presentation, locale)
+
     def runtime(self) -> ApplicationRuntime:
         """Return the Host-neutral invocation API over this compiled forest."""
 
@@ -156,6 +161,11 @@ class CompiledDisclosureApplication:
             frozenset(self.prompt_root_refs),
             node_presentations=presentation.nodes,
         )
+
+    def labels(self, locale: str | None = None) -> dict[str, str]:
+        """``ref -> label`` for every named node, in one language (ADR 027)."""
+
+        return node_labels(self.index, self.presentation, locale)
 
     def server(
         self,
@@ -407,12 +417,52 @@ def _validate_presentation(
             "Presentation source must be a Presentation or PresentationCatalog."
         )
     for locale, presentation in localized:
-        for ref in presentation.nodes:
+        context = f" for locale {locale!r}" if locale is not None else ""
+        for ref in (*presentation.nodes, *presentation.labels):
             if ref not in index:
-                context = f" for locale {locale!r}" if locale is not None else ""
                 raise ModelValidationError(
                     f"Presentation{context} names unknown node ref {ref!r}."
                 )
+        if presentation.outcome is None:
+            continue
+        # An application that speaks to people must name what it speaks about.
+        # The sentence above a result is built from labels, so a node without
+        # one would be shown by its machine name: say so now, by ref, while
+        # the author of that node is still the one reading the error.
+        unnamed = [
+            ref for ref, node in index.walk()
+            if presentation.label_of(ref, node.label) is None
+        ]
+        if unnamed:
+            shown = ", ".join(repr(ref) for ref in unnamed[:12])
+            more = f" and {len(unnamed) - 12} more" if len(unnamed) > 12 else ""
+            raise ModelValidationError(
+                f"Presentation{context} declares an outcome, so every node needs "
+                f"a label a person can read; {len(unnamed)} have none: {shown}{more}. "
+                "Give each a `label=` where it is declared, or an entry in the "
+                "presentation's `labels`."
+            )
+
+
+def node_labels(
+    index: Index,
+    source: Presentation | PresentationCatalog,
+    locale: str | None = None,
+) -> dict[str, str]:
+    """The label table of one compiled graph in one language: ``ref -> label``.
+
+    Derived, never authored: each entry is the language's own label for the
+    node, else the label the node declares. A node nobody named is left out,
+    and whoever shows it falls back to its machine name.
+    """
+
+    _, presentation = resolve_presentation(source, locale)
+    table: dict[str, str] = {}
+    for ref, node in index.walk():
+        label = presentation.label_of(ref, node.label)
+        if label is not None:
+            table[ref] = label
+    return table
 
 
 __all__ = [
@@ -423,5 +473,6 @@ __all__ = [
     "compile_disclosure_application",
     "compile_disclosure_parts",
     "compile_parts",
+    "node_labels",
     "serve",
 ]

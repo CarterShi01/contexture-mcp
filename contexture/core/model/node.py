@@ -148,6 +148,19 @@ class ContextNode(ABC):
     #: Creation policy for managed lowering; false ancestors always remain locked.
     mutable: Literal["inherit"] | bool = "inherit"
 
+    #: What a person calls this capability, in the application's own language:
+    #: "List projects", "列出项目". It is declared here, beside the name and the
+    #: description, because whoever writes a capability is the one who knows
+    #: what it is to the person it serves.
+    #:
+    #: `description` is read by a model deciding where to go; `label` is read by
+    #: a person watching it go. So a label is never part of a routing card, a
+    #: payload, or a lowered graph: it reaches people through a Host adapter
+    #: (the sentence above a result, a listed Resource's title) and nowhere
+    #: else. Optional, until the application declares an outcome presentation;
+    #: then every node must have one, and compilation says which do not.
+    label: str | None = field(default=None, compare=False)
+
     #: The segments that reach this node, or `()` until a `ControllerManager`
     #: has registered it. A node still cannot *work out* where it hangs — it is
     #: told, once, by the one object that holds the whole graph.
@@ -189,6 +202,16 @@ class ContextNode(ABC):
             )
         if not self.name.strip():
             raise ModelValidationError("Context node name must not be empty.")
+        if self.label is not None:
+            if (
+                not isinstance(self.label, str)
+                or not self.label.strip()
+                or "\n" in self.label
+            ):
+                raise ModelValidationError(
+                    f"Context node {self.name!r} label must be one non-empty line."
+                )
+            self.label = self.label.strip()
         if not self.description.strip():
             raise ModelValidationError(
                 f"Context node {self.name!r} must have a routing description."

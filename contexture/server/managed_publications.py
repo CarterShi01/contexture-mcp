@@ -22,6 +22,7 @@ from mcp_types import (
 
 from ..application.managed_runtime import ManagedRequest
 from ..core.graph.errors import GraphError
+from .narration import NarratedCalls
 
 MAX_PUBLICATIONS = 1000
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -41,8 +42,17 @@ def bounded(value: Any) -> Any:
 
 
 async def publication_call(request: ManagedRequest, operation: str, key: str | None = None,
-                           arguments: dict[str, Any] | None = None) -> Any:
-    """Resolve public selectors to stable publication IDs on the pinned handle."""
+                           arguments: dict[str, Any] | None = None, *,
+                           title: Callable[[str], str | None] | None = None) -> Any:
+    """Resolve public selectors to stable publication IDs on the pinned handle.
+
+    ``title`` gives a listed publication the human label of the node it opens
+    (ADR 024); without it the list is exactly what it was.
+    """
+    def titled(row: dict[str, Any]) -> dict[str, Any]:
+        label = title(row["ref"]) if title is not None else None
+        return {"title": label} if label else {}
+
     prompt = operation in ("list_prompts", "get_prompt")
     inventory = await (request.get_prompt() if prompt else request.read_resource())
     if operation.startswith("list_"):
@@ -52,11 +62,11 @@ async def publication_call(request: ManagedRequest, operation: str, key: str | N
         bounded(rows)
         if prompt:
             result = ListPromptsResult(prompts=[Prompt(name=p["name"],
-                description=p["description"], arguments=[], _meta={"ref": p["ref"]}) for p in rows],
+                description=p["description"], arguments=[], _meta={"ref": p["ref"]}, **titled(p)) for p in rows],
                 ttl_ms=0, cache_scope="private")
         else:
             result = ListResourcesResult(resources=[Resource(name=p["name"], uri=p["uri"],
-                mime_type=p["mime_type"], _meta={"ref": p["ref"]}) for p in rows],
+                mime_type=p["mime_type"], _meta={"ref": p["ref"]}, **titled(p)) for p in rows],
                 ttl_ms=0, cache_scope="private")
         bounded(result.model_dump(mode="json", by_alias=True))
         return result
@@ -79,7 +89,7 @@ async def publication_call(request: ManagedRequest, operation: str, key: str | N
     return result
 
 
-class PublicationMCPServer(MCPServer):
+class PublicationMCPServer(NarratedCalls, MCPServer):
     """SDK handler overrides retain request context even for dynamic lists.
 
     The installed SDK has no public removal API. Its default subscriptions

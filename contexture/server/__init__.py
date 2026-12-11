@@ -56,6 +56,7 @@ _EXPORTS = {
     "compile_disclosure_application": ".application",
     "compile_disclosure_parts": ".application",
     "compile_parts": ".application",
+    "node_labels": ".application",
     "serve": ".application",
     "ContextureServer": ".server",
     "ContextureOptions": ".options",

@@ -14,6 +14,7 @@ rest of Contexture's authoring API.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
+from string import Formatter
 from types import MappingProxyType
 from typing import Mapping, TypeAlias
 
@@ -68,6 +69,151 @@ class GatewayPresentation:
             raise ValueError(f"{tool_name!r} is not a Contexture gateway tool.") from error
 
 
+#: What each sentence of an `OutcomePresentation` may interpolate.
+_OUTCOME_FIELDS: Mapping[str, frozenset[str]] = MappingProxyType({
+    "discover": frozenset(),
+    "inspect": frozenset({"count"}),
+    "open": frozenset({"target"}),
+    "invoke_read_only": frozenset({"target"}),
+    "invoke": frozenset({"target"}),
+    "failed": frozenset({"reason"}),
+    "separator": frozenset(),
+    "unknown_reason": frozenset(),
+})
+
+_DEFAULT_REASONS: Mapping[str, str] = MappingProxyType({
+    "permission_denied": "it is not permitted",
+    "schema_invalid": "the arguments do not fit",
+    "stale_reference": "the reference is out of date",
+    "wrong_door": "it was asked through the wrong door",
+    "too_large": "the result is too large",
+    "resource_busy": "it is busy; try again",
+    "limit_exceeded": "a limit was reached",
+    "revision_conflict": "it changed in the meantime",
+    "generation_unavailable": "that version is no longer served",
+    "unsupported_context": "it is not available here",
+    "binding_contract_invalid": "it is not set up correctly",
+    "internal_error": "something went wrong inside",
+})
+
+
+def _placeholders(template: str) -> set[str]:
+    try:
+        parsed = list(Formatter().parse(template))
+    except ValueError as error:
+        raise ModelValidationError(
+            f"Outcome sentence {template!r} is not a valid template: {error}."
+        ) from None
+    names: set[str] = set()
+    for _, name, spec, conversion in parsed:
+        if name is None:
+            continue
+        if not name.isidentifier() or spec or conversion:
+            raise ModelValidationError(
+                f"Outcome sentence {template!r} may only use plain `{{name}}` fields."
+            )
+        names.add(name)
+    return names
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OutcomePresentation:
+    """The one sentence a person reads above each gateway result.
+
+    A Host shows the first lines of a result and folds the rest away. Without
+    this declaration those lines are the opening braces of a JSON payload; with
+    it they are a sentence such as ``Read Projects › List projects``. The
+    payload a model reads follows unchanged.
+
+    Five sentences answer the five gateway calls and one answers a refusal.
+    ``{target}`` is the localized label of what was opened or invoked (its root
+    and itself, joined by ``separator``), ``{count}`` the number of references
+    compared, and ``{reason}`` a phrase from ``reasons`` keyed by the stable
+    failure code (``unknown_reason`` when the code has none). Declared reasons
+    are laid over English defaults. A sentence is copy for people: it never
+    carries arguments, results or diagnostics.
+    """
+
+    discover: str = "Listed what is available"
+    inspect: str = "Compared {count} capabilities"
+    open: str = "Opened {target}"
+    invoke_read_only: str = "Read {target}"
+    invoke: str = "Done: {target}"
+    failed: str = "Not completed: {reason}"
+    separator: str = " › "
+    unknown_reason: str = "the request could not be carried out"
+    reasons: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name, allowed in _OUTCOME_FIELDS.items():
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or "\n" in value:
+                raise ModelValidationError(
+                    "An outcome sentence must be one non-empty line; "
+                    f"`{name}` was {value!r}."
+                )
+            unknown = _placeholders(value) - allowed
+            if unknown:
+                raise ModelValidationError(
+                    f"Outcome sentence `{name}` cannot use {sorted(unknown)}; "
+                    f"it may use {sorted(allowed) or 'no fields'}."
+                )
+            if name != "separator":
+                object.__setattr__(self, name, value.strip())
+        if not isinstance(self.reasons, Mapping):
+            raise ModelValidationError(
+                "Outcome `reasons` must map failure codes to phrases."
+            )
+        reasons = dict(_DEFAULT_REASONS)
+        for code, phrase in self.reasons.items():
+            if (
+                not isinstance(code, str)
+                or not code.strip()
+                or not isinstance(phrase, str)
+                or not phrase.strip()
+                or "\n" in phrase
+            ):
+                raise ModelValidationError(
+                    "An outcome reason maps a failure code to one non-empty line."
+                )
+            reasons[code.strip()] = phrase.strip()
+        object.__setattr__(self, "reasons", MappingProxyType(reasons))
+
+    def sentence(
+        self,
+        tool_name: str,
+        *,
+        labels: tuple[str, ...] = (),
+        count: int = 0,
+        failure: str | None = None,
+    ) -> str:
+        """Return the sentence for one finished gateway call.
+
+        ``failure`` is the stable failure code of a refused call, or any other
+        string for a failure without one. Labels are flattened to one line so
+        that a title can never forge a second sentence or a payload line.
+        """
+
+        if failure is not None:
+            reason = self.reasons.get(failure, self.unknown_reason)
+            return self.failed.format(reason=reason)
+        templates = {
+            DISCOVER_TOOL: self.discover,
+            INSPECT_TOOL: self.inspect,
+            OPEN_TOOL: self.open,
+            INVOKE_READ_ONLY_TOOL: self.invoke_read_only,
+            INVOKE_TOOL: self.invoke,
+        }
+        try:
+            template = templates[tool_name]
+        except KeyError as error:  # pragma: no cover - framework invariant
+            raise ValueError(f"{tool_name!r} is not a Contexture gateway tool.") from error
+        target = self.separator.join(
+            " ".join(label.split()) for label in labels if label and label.strip()
+        )
+        return " ".join(template.format(target=target, count=count).split())
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NodePresentation:
     """Human-facing copy for one stable Contexture ref.
@@ -99,7 +245,12 @@ class Presentation:
     title: str | None = None
     description: str | None = None
     gateway: GatewayPresentation | None = None
+    outcome: OutcomePresentation | None = None
     nodes: Mapping[str, NodePresentation] = field(default_factory=dict)
+    #: This language's name for a node, by stable ref, where it differs from
+    #: the label the node declares. A translation table: it never reaches a
+    #: routing card, only the places a Host shows a person (ADR 027).
+    labels: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         for name in ("title", "description"):
@@ -116,6 +267,12 @@ class Presentation:
         ):
             raise ModelValidationError(
                 "Presentation `gateway` must be None or a GatewayPresentation."
+            )
+        if self.outcome is not None and not isinstance(
+            self.outcome, OutcomePresentation
+        ):
+            raise ModelValidationError(
+                "Presentation `outcome` must be None or an OutcomePresentation."
             )
 
         nodes: dict[str, NodePresentation] = {}
@@ -139,6 +296,42 @@ class Presentation:
                 )
             nodes[normalized_ref] = value
         object.__setattr__(self, "nodes", MappingProxyType(nodes))
+
+        labels: dict[str, str] = {}
+        if not isinstance(self.labels, Mapping):
+            raise ModelValidationError(
+                "Presentation `labels` must map stable refs to labels."
+            )
+        for ref, label in self.labels.items():
+            if (
+                not isinstance(ref, str)
+                or not ref.strip()
+                or not isinstance(label, str)
+                or not label.strip()
+                or "\n" in label
+            ):
+                raise ModelValidationError(
+                    "A presentation label maps a node ref to one non-empty line."
+                )
+            if ref.strip() in labels:
+                raise ModelValidationError(
+                    f"Presentation declares a label for {ref.strip()!r} twice."
+                )
+            labels[ref.strip()] = label.strip()
+        object.__setattr__(self, "labels", MappingProxyType(labels))
+
+    def label_of(self, ref: str, declared: str | None = None) -> str | None:
+        """This language's label for a node, falling back to the one it declares.
+
+        The translation table wins, then the localized routing title, then the
+        label written beside the node. None means nobody named it.
+        """
+
+        label = self.labels.get(ref)
+        if label is not None:
+            return label
+        node = self.nodes.get(ref)
+        return node.title if node is not None else declared
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -241,6 +434,7 @@ def resolve_presentation(
 __all__ = [
     "GatewayPresentation",
     "NodePresentation",
+    "OutcomePresentation",
     "Presentation",
     "PresentationCatalog",
     "PresentationSource",

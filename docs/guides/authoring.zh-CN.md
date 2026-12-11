@@ -127,6 +127,27 @@ tag、父语言（`en-US` 到 `en`）和显式默认语言。编译会校验所�
 行为语义的 instructions。详见 [ADR 024](../adr/024-machine-identity-and-human-presentation.md)
 与 [ADR 025](../adr/025-localized-node-presentation.md)。
 
+Host 只显示结果的开头几行，其余折叠；而网关结果是给模型读的 JSON。声明 outcome，
+就在结果最前面放一句给人看的话：
+
+```python
+Presentation(
+    outcome=OutcomePresentation(
+        open="已打开：{target}",
+        invoke_read_only="已读取：{target}",
+        invoke="已完成：{target}",
+        failed="未完成：{reason}",
+    ),
+)
+```
+
+`{target}` 是被使用节点的标签：它的根和它自己（`已读取：项目 › 列出项目`）。标签在节点定义处声明：
+`super().__init__(name="list-projects", label="列出项目", ...)`；声明了 outcome 之后，没有标签的节点
+无法通过编译。其他语言在 `Presentation(labels={ref: "..."})` 里改名。开启后网关结果
+只走文本通道，不再带 `structuredContent`，因为不少 Host 一旦收到结构化结果就只显示它；
+客户端应把“能解析的那个文本块”当作载荷。见
+[ADR 027](../adr/027-a-sentence-for-the-person-above-each-result.md)。
+
 稳定的 1.0 API 允许 Role 声明 `pre_process` 与 `post_process`。ACTIVE 在不改变
 业务 `Role.instructions` 的前提下组合可识别的框架指令块，指出开始或结束前要打开
 的 ref。它们是单独披露的过程，不是自动执行的回调。`binding_instruction` 标记

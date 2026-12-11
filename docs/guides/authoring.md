@@ -135,6 +135,30 @@ resolved locale, and presentation never changes schemas, invocation targets,
 or semantic instructions. See [ADR 024](../adr/024-machine-identity-and-human-presentation.md)
 and [ADR 025](../adr/025-localized-node-presentation.md).
 
+A Host shows the first lines of a result and folds the rest, and a gateway
+result is JSON for a model. Declare an outcome to put one sentence for the
+person in front of it:
+
+```python
+Presentation(
+    outcome=OutcomePresentation(
+        open="Opened {target}",
+        invoke_read_only="Read {target}",
+        invoke="Done: {target}",
+        failed="Not completed: {reason}",
+    ),
+)
+```
+
+`{target}` is the label of the node that was used, its root and itself
+(`Read Projects › List projects`). Declare each node's label where the node is
+declared, `super().__init__(name="list-projects", label="List projects", ...)`;
+once an outcome is declared, a node without a label does not compile. Another
+language renames a node in `Presentation(labels={ref: "..."})`. A narrated gateway returns text only, with
+no `structuredContent`, because several Hosts show nothing else once a
+structured result is present; a client reads the payload as the text block that
+parses. See [ADR 027](../adr/027-a-sentence-for-the-person-above-each-result.md).
+
 The stable 1.0 API lets a Role hold optional `pre_process` and `post_process`
 Roles. ACTIVE composes recognizable framework instruction blocks around
 unchanged business `Role.instructions`, naming refs to open before starting

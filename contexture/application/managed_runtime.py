@@ -328,6 +328,37 @@ class ManagedRequest:
         return ManagedReference(self._lease.generation.plan.definition.graph_id,
                                 self.generation_uuid, validate_id(node_id))
 
+    def lineage(self, reference: str | ManagedReference) -> tuple[tuple[str, str, str | None], ...]:
+        """``(node_id, name, title)`` from the root down to one referenced node.
+
+        Display material for a call this request has just been allowed to make,
+        never a way to look: a node outside the request's scope is left out, a
+        reference to another generation yields nothing, and ``title`` is the
+        graph's own catalog entry for the served locale or None.
+        """
+        self._check_navigation()
+        text = str(reference) if isinstance(reference, ManagedReference) else reference
+        if not isinstance(text, str):
+            return ()
+        try:
+            ref = parse_reference(text.partition("#")[0])
+        except GraphError:
+            return ()
+        plan = self._lease.generation.plan
+        index = plan.index
+        if ((ref.graph_id, ref.generation_uuid) != (plan.definition.graph_id, self.generation_uuid)
+                or ref.node_id not in index.locations or ref.node_id not in self._ceiling):
+            return ()
+        path: list[tuple[str, str, str | None]] = []
+        current: str | None = ref.node_id
+        while current is not None:
+            if current in self._ceiling:
+                entry = index.presentation(current, plan.selected_locale)
+                path.append((current, index.definition.nodes[current].name,
+                             None if entry is None else entry.title))
+            current = index.locations[current].parent_id
+        return tuple(reversed(path))
+
     @property
     def is_run_pinned(self) -> bool:
         """Explicit lifetime routing, not identity or an authorization decision."""

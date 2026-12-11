@@ -11,7 +11,7 @@ or shut them down. An optional explicit SDK lifespan remains application-owned.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
@@ -29,10 +29,12 @@ from ..core.run_context import (
     RunCarrierError, validate_run_carrier,
 )
 from ..core.graph.errors import GraphError
+from ..core.presentation import Presentation
 from ..core.principal import bound
 from ..core.model.system_api import GATEWAY
 from ..core.types import CompiledContext
 from .identity import principal_of
+from . import narration
 from .managed_publications import PUBLIC_ERROR_CODES, PublicationMCPServer, publication_call
 
 
@@ -87,6 +89,9 @@ class ManagedMCPServer:
         enable_run_header: bool = False,
         lifespan: Callable[[MCPServer], AbstractAsyncContextManager[Any]] | None = None,
         selection_resolver: Callable[[Context], Any] | None = None,
+        presentation: Presentation | None = None,
+        node_titles: Mapping[str, str] | None = None,
+        attended: Callable[[Context], bool] | None = None,
     ) -> None:
         if type(enable_run_header) is not bool:
             raise ValueError("Explicit run-header configuration required")
@@ -100,6 +105,24 @@ class ManagedMCPServer:
         # attenuation such as a selection header, never authority; the
         # runtime's authorization still bounds the result).
         self._selection_resolver = selection_resolver
+        # Human copy for a Host to show (ADR 024): the server's title and
+        # description and the five gateway titles. One resolved language per
+        # server; machine names, descriptions and schemas never change with it.
+        if presentation is not None and not isinstance(presentation, Presentation):
+            raise ValueError("Presentation must be one resolved Presentation")
+        self._presentation = presentation
+        # Labels by stable node ID for the sentence above a result (ADR 027),
+        # used where the graph's own catalog has no title for the node. They
+        # travel with the application's code, so naming a node for people never
+        # needs a graph revision. Display copy only: never routing or authority.
+        if node_titles is not None and (not isinstance(node_titles, Mapping) or any(
+                type(key) is not str or type(value) is not str or not value.strip()
+                for key, value in node_titles.items())):
+            raise ValueError("Node titles must map node IDs to non-empty strings")
+        self._node_titles = dict(node_titles or {})
+        # Optional trusted Host port: whether a person may be watching this
+        # request. False (a program is calling) keeps the result plain.
+        self._attended = attended
         self._wire: MCPServer | None = None
         self._auth: Any = None
 
@@ -129,7 +152,14 @@ class ManagedMCPServer:
             async with self._runtime.request(run_context=run, publication_audience=True) as request:
                 if operation == "unsupported_cursor":
                     raise GraphError("schema_invalid")
-                return await publication_call(request, operation, key, arguments)
+                title = None
+                if self._presentation is not None:
+                    outcome = self._presentation.outcome
+                    separator = outcome.separator if outcome is not None else " › "
+                    # What a person reads in a Host's list of Prompts and Resources.
+                    def title(ref: str) -> str | None:
+                        return separator.join(self._labels(request, ref)) or None
+                return await publication_call(request, operation, key, arguments, title=title)
 
     async def _selection(self, ctx: Context) -> frozenset[str] | None:
         if self._selection_resolver is None:
@@ -141,7 +171,25 @@ class ManagedMCPServer:
             raise GraphError("permission_denied")
         return selected
 
+    def _labels(self, request: Any, reference: Any) -> tuple[str, ...]:
+        """Root and target labels of a reference the request was just allowed to use."""
+        try:
+            lineage = request.lineage(reference)
+        except Exception:
+            return ()
+        chosen = lineage[:1] + lineage[-1:] if len(lineage) > 1 else lineage
+        return tuple(title or self._node_titles.get(node_id) or name
+                     for node_id, name, title in chosen)
+
     async def _call(self, ctx: Context, operation: str, *args: Any) -> Any:
+        # Left for the sentence above the result; None when nothing narrates.
+        left = narration.notes()
+
+        def refused(code: str, kind: str = "refused") -> ToolError:
+            if left is not None:
+                left.failure = code
+            return ToolError(f"{code}: Managed request {kind}")
+
         try:
             with _request_principal():
                 run = await self._resolve_run(ctx)
@@ -152,22 +200,26 @@ class ManagedMCPServer:
                     if operation == "inspect":
                         return await request.inspect(args[0])
                     if operation == "open":
-                        return await request.open(args[0])
-                    if operation == "invoke_read_only":
-                        return await request.invoke_read_only(args[0], args[1])
-                    return await request.invoke(args[0], args[1])
+                        result = await request.open(args[0])
+                    elif operation == "invoke_read_only":
+                        result = await request.invoke_read_only(args[0], args[1])
+                    else:
+                        result = await request.invoke(args[0], args[1])
+                    if left is not None:
+                        left.labels = self._labels(request, args[0])
+                    return result
         except GraphError as error:
             # Never render messages, locations, global diagnostics or reprs.
             code = ("schema_invalid" if error.code == "argument_schema_invalid"
                     else error.code if error.code in PUBLIC_ERROR_CODES else "internal_error")
-            raise ToolError(f"{code}: Managed request refused") from None
+            raise refused(code) from None
         except ToolError as error:
             # SDK/handler text remains untrusted. Only the bounded failure class
             # crosses the managed wire; messages and tracebacks stay redacted.
-            raise ToolError(f"{_tool_error_code(error)}: Managed request refused") from None
+            raise refused(_tool_error_code(error)) from None
         except Exception:
             # Prevent SDK crash logging from exposing handler/port tracebacks.
-            raise ToolError("internal_error: Managed request failed") from None
+            raise refused("internal_error", "failed") from None
 
     def build(self, *, auth: Any = None) -> MCPServer:
         """Return the same SDK object on every call; never snapshot discover roots.
@@ -183,6 +235,9 @@ class ManagedMCPServer:
         wire = PublicationMCPServer(
             publication_dispatch=self._publication_call,
             name=self._name, version=self._version,
+            title=self._presentation.title if self._presentation is not None else None,
+            description=(self._presentation.description
+                         if self._presentation is not None else None),
             instructions=(
                 "Managed profile candidate: call contexture_discover for current roots, "
                 "then contexture_open with returned ctxg:v1 references. References are "
@@ -228,10 +283,17 @@ class ManagedMCPServer:
                 "profile": "contexture.run-carriers/v1-candidate", "carriers": carriers,
                 "mutually_exclusive": True, "max_http_header_bytes": MAX_RUN_HEADER_BYTES,
             }}
+        titles = self._presentation.gateway if self._presentation is not None else None
         for entry, implementation in zip(GATEWAY, implementations, strict=True):
-            wire.add_tool(implementation, name=entry.name, description=entry.description,
-                          annotations=ToolAnnotations(read_only_hint=entry.read_only),
+            # Both standard title locations, as the static gateway publishes them.
+            title = titles.title_for(entry.name) if titles is not None else None
+            wire.add_tool(implementation, name=entry.name, title=title,
+                          description=entry.description,
+                          annotations=ToolAnnotations(title=title,
+                                                      read_only_hint=entry.read_only),
                           meta=carrier_meta)
+        if self._presentation is not None:
+            wire.narrate(self._presentation.outcome, attended=self._attended)
         self._wire = wire
         return wire
 

@@ -50,6 +50,45 @@ def test_managed_mcp_server_takes_the_same_auth_as_the_static_server() -> None:
 
 
 @pytest.mark.asyncio
+async def test_managed_gateway_publishes_the_human_presentation() -> None:
+    """ADR 024 holds on the managed wire: titles for people, names for machines."""
+    from contexture import GatewayPresentation, Presentation
+    from contexture.core.model.system_api import GATEWAY
+    from contexture.server.managed import ManagedMCPServer
+
+    plain = ManagedMCPServer(object()).build()  # type: ignore[arg-type]
+    shown = ManagedMCPServer(object(), presentation=Presentation(  # type: ignore[arg-type]
+        title="Service Operations", description="Operate the service.",
+        gateway=GatewayPresentation(invoke_read_only="Read service data"),
+    )).build()
+    identity_only = ManagedMCPServer(  # type: ignore[arg-type]
+        object(), presentation=Presentation(title="Service Operations")).build()
+
+    plain_tools, shown_tools = await plain.list_tools(), await shown.list_tools()
+    assert [tool.title for tool in plain_tools] == [None] * 5
+    assert [tool.annotations.title for tool in plain_tools] == [None] * 5
+    assert plain._lowlevel_server.title is None
+    titles = ["Discover capabilities", "Inspect capabilities", "Open capability",
+              "Read service data", "Make a change"]
+    assert [tool.title for tool in shown_tools] == titles
+    assert [tool.annotations.title for tool in shown_tools] == titles
+    assert shown._lowlevel_server.title == "Service Operations"
+    assert shown._lowlevel_server.description == "Operate the service."
+    # A presentation without gateway titles names the server and nothing else.
+    assert [tool.title for tool in await identity_only.list_tools()] == [None] * 5
+    assert identity_only._lowlevel_server.title == "Service Operations"
+    # Only the two title fields differ; the machine contract is untouched.
+    for bare, titled, entry in zip(plain_tools, shown_tools, GATEWAY, strict=True):
+        assert bare.name == titled.name == entry.name
+        assert bare.description == titled.description == entry.description
+        assert bare.input_schema == titled.input_schema
+        assert bare.output_schema == titled.output_schema
+        assert bare.annotations.read_only_hint == titled.annotations.read_only_hint
+    with pytest.raises(ValueError):
+        ManagedMCPServer(object(), presentation="Service Operations")  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
 async def test_selection_resolver_attenuates_each_managed_request() -> None:
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
